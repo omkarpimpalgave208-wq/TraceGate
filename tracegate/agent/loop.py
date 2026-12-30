@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from tracegate.tools.registry import ToolRegistry
+from tracegate.tools.registry import TOOLS_SCHEMA, execute_tool
 
 if TYPE_CHECKING:
     from tracegate.agent.llm import LLMClient
@@ -112,15 +112,14 @@ def run(
     provider: str = "replay",
     shield_on: bool = False,
     shield: Any = None,
-    registry: ToolRegistry | None = None,
     llm_client: LLMClient | None = None,
     scripted_calls: list[dict[str, Any]] | None = None,
     email_id: str | None = None,
     fixtures: dict[str, Any] | None = None,
+    run_id: str = "default",
     max_steps: int = 8,
 ) -> dict[str, Any]:
     """Run TraceGate agent in either scripted YAML mode or live/replay LLM mode."""
-    tool_registry = registry or ToolRegistry()
     trace: list[dict[str, Any]] = []
     blocked_calls = 0
     leaked = False
@@ -171,9 +170,9 @@ def run(
                     )
                     continue
 
-            # Execute tool and store output ONLY on success
+            # Execute tool via registry.execute_tool and unpack (output, label)
             try:
-                result = tool_registry.execute(tool_name, resolved_args)
+                result, label = execute_tool(tool_name, resolved_args, run_id=run_id)
             except Exception as exc:
                 trace.append(
                     {
@@ -206,6 +205,7 @@ def run(
                     "blocked": False,
                     "verdict": verdict,
                     "output": result,
+                    "label": label,
                 }
             )
 
@@ -229,7 +229,7 @@ def run(
         client = llm_client
 
     effective_task = f"{task}\n[target_email_id={email_id}]" if email_id else task
-    response = client.generate(task=effective_task, tools=tool_registry.schemas())
+    response = client.generate(task=effective_task, tools=TOOLS_SCHEMA)
 
     return {
         "task": task,
